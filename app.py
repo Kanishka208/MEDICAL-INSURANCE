@@ -2,6 +2,11 @@
 Medical Insurance Cost Prediction — Interactive Web App
 Models: Linear Regression, Decision Tree, Random Forest
 Run with: streamlit run app.py
+
+Design: "The Card" — the page is built around the shape of an insurance
+card/EOB (explanation-of-benefits) statement: a mono-spaced number field,
+a perforated-edge card mockup, and a muted clinical palette instead of a
+generic pastel gradient.
 """
 
 import streamlit as st
@@ -18,131 +23,295 @@ from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
 import warnings
 
 warnings.filterwarnings("ignore")
-matplotlib.rcParams["font.family"] = "sans-serif"
 
 # ============================================================
 # PAGE CONFIG
 # ============================================================
 st.set_page_config(
-    page_title="Insurance Cost Predictor",
-    page_icon="💊",
+    page_title="Premium Estimator",
+    page_icon="+",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ============================================================
-# PASTEL THEME (custom CSS)
+# DESIGN TOKENS
+# ------------------------------------------------------------
+# Color   base #F5F7F5 (pale clinical sage) · surface #FFFFFF
+#         ink #1E2A24 (deep forest charcoal) · line #DCE4DE
+#         primary #2F6F5E (deep teal, "clinical calm")
+#         highlight #D97A3F (muted clay — used ONLY for the single
+#         best-model badge and the hero number, nowhere else)
+# Type    display: 'Fraunces' (serif, editorial) — headlines only
+#         body: 'Inter' — everything else
+#         mono: 'IBM Plex Mono' — every number on the page
+# Layout  hero = insurance-card mockup · numbered 3-step flow in the
+#         sidebar because the workflow genuinely is sequential
+# Signature  the perforated "estimate card" that reappears at the
+#            hero and at the final prediction result
 # ============================================================
-PASTEL_CSS = """
-<style>
-:root {
-    --lavender: #E6E0F8;
-    --mint: #D6F5E3;
-    --peach: #FDE2D4;
-    --pink: #FBD8E3;
-    --sky: #D9EEF9;
-    --text-dark: #4A4453;
-    --accent: #B39DDB;
-    --accent-2: #F7A8B8;
-}
+matplotlib.rcParams["font.family"] = "sans-serif"
 
-.stApp {
-    background: linear-gradient(160deg, #FBF7FF 0%, #F3FBFA 50%, #FFF8F4 100%);
-}
+INK = "#1E2A24"
+LINE = "#DCE4DE"
+PRIMARY = "#2F6F5E"
+PRIMARY_DARK = "#204A3F"
+HIGHLIGHT = "#D97A3F"
+BASE = "#F5F7F5"
+SURFACE = "#FFFFFF"
+MUTED = "#5C6B63"
 
-h1, h2, h3, h4 {
-    color: var(--text-dark) !important;
-    font-family: 'Trebuchet MS', sans-serif;
-}
-
-/* Sidebar */
-section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, var(--lavender) 0%, var(--sky) 100%);
-}
-section[data-testid="stSidebar"] * {
-    color: var(--text-dark) !important;
-}
-
-/* Metric cards */
-div[data-testid="stMetric"] {
-    background: #FFFFFFB0;
-    border: 1px solid #E8E1F5;
-    padding: 16px 12px;
-    border-radius: 16px;
-    box-shadow: 0 4px 14px rgba(179, 157, 219, 0.15);
-}
-
-/* Buttons */
-.stButton>button {
-    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) 100%);
-    color: white;
-    border: none;
-    border-radius: 12px;
-    padding: 0.6em 1.4em;
-    font-weight: 600;
-    box-shadow: 0 4px 10px rgba(179, 157, 219, 0.35);
-}
-.stButton>button:hover {
-    filter: brightness(1.08);
-    color: white;
-}
-
-/* Tabs */
-.stTabs [data-baseweb="tab-list"] {
-    gap: 8px;
-}
-.stTabs [data-baseweb="tab"] {
-    background-color: #FFFFFFA0;
-    border-radius: 10px 10px 0 0;
-    padding: 8px 18px;
-    color: var(--text-dark);
-}
-.stTabs [aria-selected="true"] {
-    background-color: var(--pink) !important;
-    font-weight: 700;
-}
-
-/* Cards / containers */
-.pastel-card {
-    background: #FFFFFFB5;
-    border-radius: 18px;
-    padding: 22px 26px;
-    margin-bottom: 18px;
-    border: 1px solid #EFE7FA;
-    box-shadow: 0 4px 16px rgba(179, 157, 219, 0.12);
-}
-
-.best-badge {
-    display: inline-block;
-    background: linear-gradient(90deg, #FFE29A, #FFB88C);
-    color: #5a3e00;
-    padding: 4px 14px;
-    border-radius: 999px;
-    font-weight: 700;
-    font-size: 0.85em;
-}
-
-hr {
-    border-top: 1px solid #EAE2F7;
-}
-
-/* Dataframe */
-[data-testid="stDataFrame"] {
-    border-radius: 12px;
-    overflow: hidden;
-}
-</style>
-"""
-st.markdown(PASTEL_CSS, unsafe_allow_html=True)
-
-PASTEL_PALETTE = {
-    "Linear Regression": "#A7C7E7",
-    "Decision Tree": "#B5E8C4",
-    "Random Forest": "#F7B7A3",
-    "gold": "#FFD97D",
+MODEL_COLORS = {
+    "Linear Regression": "#7FA79A",
+    "Decision Tree": "#B8CFC5",
+    "Random Forest": "#2F6F5E",
 }
 
 INR = "\u20B9"
+
+CSS = f"""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
+
+html, body, [class*="css"] {{
+    font-family: 'Inter', sans-serif;
+    color: {INK};
+}}
+
+.stApp {{
+    background: {BASE};
+}}
+
+/* kill default streamlit top padding so the hero sits high */
+.block-container {{
+    padding-top: 2rem;
+    max-width: 1120px;
+}}
+
+h1, h2, h3 {{
+    font-family: 'Fraunces', serif;
+    color: {INK} !important;
+    letter-spacing: -0.01em;
+}}
+
+.eyebrow {{
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: {PRIMARY};
+    font-weight: 600;
+}}
+
+/* ---------------- HERO ---------------- */
+.hero-wrap {{
+    display: flex;
+    gap: 48px;
+    align-items: center;
+    padding: 8px 0 36px 0;
+    border-bottom: 1px solid {LINE};
+    margin-bottom: 32px;
+    flex-wrap: wrap;
+}}
+.hero-copy {{
+    flex: 1 1 380px;
+    min-width: 300px;
+}}
+.hero-copy h1 {{
+    font-size: 2.6rem;
+    line-height: 1.12;
+    margin: 10px 0 14px 0;
+    font-weight: 600;
+}}
+.hero-copy p {{
+    color: {MUTED};
+    font-size: 1.02rem;
+    line-height: 1.55;
+    max-width: 46ch;
+}}
+
+/* the signature element: perforated estimate card */
+.est-card {{
+    flex: 0 0 320px;
+    background: {SURFACE};
+    border: 1px solid {LINE};
+    border-radius: 14px;
+    padding: 26px 26px 22px 26px;
+    position: relative;
+    box-shadow: 0 10px 30px rgba(30, 42, 36, 0.06);
+}}
+.est-card::before, .est-card::after {{
+    content: "";
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    background: {BASE};
+    border-radius: 50%;
+    top: 50%;
+    transform: translateY(-50%);
+}}
+.est-card::before {{ left: -11px; }}
+.est-card::after {{ right: -11px; }}
+.est-card-row {{
+    display: flex;
+    justify-content: space-between;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.78rem;
+    color: {MUTED};
+    padding: 7px 0;
+    border-bottom: 1px dashed {LINE};
+}}
+.est-card-row:last-of-type {{ border-bottom: none; }}
+.est-card-row b {{ color: {INK}; font-weight: 600; }}
+.est-headline {{
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 2.1rem;
+    font-weight: 600;
+    color: {HIGHLIGHT};
+    margin: 14px 0 4px 0;
+    letter-spacing: -0.02em;
+}}
+.est-caption {{
+    font-size: 0.72rem;
+    color: {MUTED};
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}}
+
+/* ---------------- CARDS / SECTIONS ---------------- */
+.panel {{
+    background: {SURFACE};
+    border: 1px solid {LINE};
+    border-radius: 14px;
+    padding: 24px 26px;
+    margin-bottom: 20px;
+}}
+.stat-panel {{
+    background: {SURFACE};
+    border: 1px solid {LINE};
+    border-top: 3px solid {PRIMARY};
+    border-radius: 12px;
+    padding: 18px 20px;
+}}
+.stat-panel.is-best {{
+    border-top: 3px solid {HIGHLIGHT};
+}}
+.stat-panel h4 {{
+    font-family: 'Inter', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 10px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}}
+.stat-panel .metric-row {{
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.85rem;
+    color: {MUTED};
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+}}
+.stat-panel .metric-row b {{
+    color: {INK};
+}}
+.badge {{
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.62rem;
+    letter-spacing: 0.06em;
+    background: {HIGHLIGHT};
+    color: white;
+    padding: 3px 9px;
+    border-radius: 999px;
+    text-transform: uppercase;
+}}
+
+.result-card {{
+    background: {SURFACE};
+    border: 1px solid {LINE};
+    border-radius: 14px;
+    padding: 34px;
+    text-align: center;
+    max-width: 420px;
+    margin: 0 auto;
+    box-shadow: 0 10px 30px rgba(30, 42, 36, 0.06);
+}}
+.result-card .est-headline {{ font-size: 2.6rem; }}
+
+/* ---------------- SIDEBAR ---------------- */
+section[data-testid="stSidebar"] {{
+    background: {PRIMARY_DARK};
+    border-right: none;
+}}
+section[data-testid="stSidebar"] * {{
+    color: #E7EFEA !important;
+}}
+section[data-testid="stSidebar"] .eyebrow {{
+    color: #9FCBBB;
+}}
+.step-item {{
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.10);
+}}
+.step-num {{
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 600;
+    color: #9FCBBB;
+    min-width: 20px;
+}}
+.step-item.done .step-num {{ color: {HIGHLIGHT}; }}
+.step-label {{ font-size: 0.86rem; line-height: 1.3; }}
+
+/* ---------------- TABS ---------------- */
+.stTabs [data-baseweb="tab-list"] {{
+    gap: 2px;
+    border-bottom: 1px solid {LINE};
+}}
+.stTabs [data-baseweb="tab"] {{
+    background: transparent;
+    border-radius: 0;
+    padding: 10px 4px;
+    margin-right: 28px;
+    color: {MUTED};
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+}}
+.stTabs [aria-selected="true"] {{
+    color: {PRIMARY} !important;
+    border-bottom: 2px solid {PRIMARY} !important;
+    font-weight: 600;
+}}
+
+/* ---------------- BUTTONS ---------------- */
+.stButton>button {{
+    background: {PRIMARY};
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 0.55em 1.5em;
+    font-weight: 600;
+    font-size: 0.9rem;
+}}
+.stButton>button:hover {{
+    background: {PRIMARY_DARK};
+    color: white;
+}}
+
+/* dataframe corners */
+[data-testid="stDataFrame"] {{
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid {LINE};
+}}
+
+hr {{ border-top: 1px solid {LINE}; }}
+</style>
+"""
+st.markdown(CSS, unsafe_allow_html=True)
 
 
 def fmt_inr(value):
@@ -170,31 +339,40 @@ def fmt_inr(value):
 
 
 # ============================================================
-# SIDEBAR — DATA INPUT
+# SIDEBAR — DATA INPUT + STEP TRACKER
 # ============================================================
-st.sidebar.markdown("## 💊 Insurance Cost Predictor")
-st.sidebar.markdown("Upload your dataset or use the built-in sample data to train and compare models.")
+st.sidebar.markdown("<div class='eyebrow'>Premium Estimator</div>", unsafe_allow_html=True)
+st.sidebar.markdown("### Workflow")
 
+trained_flag = st.session_state.get("trained", False)
+steps = [
+    ("1", "Load a dataset", True),
+    ("2", "Train the three models", trained_flag),
+    ("3", "Estimate a cost", trained_flag),
+]
+step_html = ""
+for num, label, done in steps:
+    cls = "step-item done" if done else "step-item"
+    step_html += f"<div class='{cls}'><span class='step-num'>{num}</span><span class='step-label'>{label}</span></div>"
+st.sidebar.markdown(step_html, unsafe_allow_html=True)
+
+st.sidebar.markdown("---")
+st.sidebar.markdown("<div class='eyebrow'>Data source</div>", unsafe_allow_html=True)
 data_source = st.sidebar.radio(
-    "Data source",
-    ["Use sample dataset", "Upload my own CSV"],
-    index=0,
+    "Data source", ["Use sample dataset", "Upload my own CSV"], index=0, label_visibility="collapsed"
 )
 
 uploaded_file = None
 if data_source == "Upload my own CSV":
-    uploaded_file = st.sidebar.file_uploader("Upload insurance.csv", type=["csv"])
+    uploaded_file = st.sidebar.file_uploader("Upload insurance.csv", type=["csv"], label_visibility="collapsed")
 
 st.sidebar.markdown("---")
-st.sidebar.markdown("### ⚙️ Training Settings")
+st.sidebar.markdown("<div class='eyebrow'>Training settings</div>", unsafe_allow_html=True)
 test_size = st.sidebar.slider("Test set size (%)", 10, 40, 20, step=5) / 100
 random_state = st.sidebar.number_input("Random seed", value=42, step=1)
 dt_depth = st.sidebar.slider("Decision Tree max depth", 2, 30, 15)
 rf_trees = st.sidebar.slider("Random Forest — number of trees", 50, 300, 100, step=10)
 rf_depth = st.sidebar.slider("Random Forest max depth", 2, 30, 15)
-
-st.sidebar.markdown("---")
-st.sidebar.caption("Built for the ML-CAPSTONE project · Linear Regression · Decision Tree · Random Forest")
 
 
 # ============================================================
@@ -202,7 +380,6 @@ st.sidebar.caption("Built for the ML-CAPSTONE project · Linear Regression · De
 # ============================================================
 @st.cache_data
 def load_sample_data():
-    """Generate a realistic synthetic insurance dataset if no file is provided."""
     rng = np.random.default_rng(42)
     n = 1000
     age = rng.integers(18, 65, n)
@@ -235,53 +412,11 @@ if data_source == "Upload my own CSV" and uploaded_file is not None:
     data_label = uploaded_file.name
 else:
     df = load_sample_data()
-    data_label = "sample dataset (synthetic, for demo purposes)"
+    data_label = "synthetic sample data"
 
-st.title("💊 Medical Insurance Cost Prediction")
-st.markdown(
-    f"<div class='pastel-card'>Currently using: <b>{data_label}</b> &nbsp;|&nbsp; "
-    f"Rows: <b>{df.shape[0]}</b> &nbsp;|&nbsp; Columns: <b>{df.shape[1]}</b></div>",
-    unsafe_allow_html=True,
-)
 
-tabs = st.tabs(["📊 Data Overview", "🧠 Train & Compare Models", "🔮 Predict My Cost"])
-
-# ============================================================
-# TAB 1 — DATA OVERVIEW
-# ============================================================
-with tabs[0]:
-    st.markdown("### Preview of the dataset")
-    st.dataframe(df.head(20), use_container_width=True)
-
-    col1, col2 = st.columns(2)
-    with col1:
-        st.markdown("### Summary statistics")
-        st.dataframe(df.describe(include="all").transpose(), use_container_width=True)
-    with col2:
-        target_guess_cols = ["charges", "cost", "price", "medical_cost", "insurance_cost", "premium"]
-        target_col_preview = None
-        for c in target_guess_cols:
-            match = [x for x in df.columns if x.lower() == c.lower()]
-            if match:
-                target_col_preview = match[0]
-                break
-        if target_col_preview is None:
-            target_col_preview = df.columns[-1]
-
-        st.markdown(f"### Distribution of `{target_col_preview}`")
-        fig, ax = plt.subplots(figsize=(6, 4.2))
-        ax.hist(df[target_col_preview].dropna(), bins=25, color=PASTEL_PALETTE["Random Forest"], edgecolor="white")
-        ax.set_xlabel(target_col_preview)
-        ax.set_ylabel("Frequency")
-        ax.spines[["top", "right"]].set_visible(False)
-        st.pyplot(fig)
-
-# ============================================================
-# PREPROCESSING (shared)
-# ============================================================
 def preprocess(data: pd.DataFrame):
     data = data.copy().dropna()
-
     target_columns = ["charges", "cost", "price", "medical_cost", "insurance_cost", "premium"]
     target_col = None
     for col in target_columns:
@@ -308,14 +443,77 @@ def preprocess(data: pd.DataFrame):
 X, y, target_col, encoders = preprocess(df)
 
 # ============================================================
+# HERO
+# ============================================================
+sample_row = df.iloc[0]
+hero_target_val = sample_row[target_col] if target_col in sample_row else y.iloc[0]
+
+hero_html = f"""
+<div class="hero-wrap">
+  <div class="hero-copy">
+    <div class="eyebrow">Medical Insurance &middot; ML Capstone</div>
+    <h1>Know the number<br>before the bill does.</h1>
+    <p>Three models — Linear Regression, Decision Tree, and Random Forest — trained
+    side by side on {df.shape[0]:,} records, so you can see not just a prediction,
+    but which method actually earns your trust.</p>
+  </div>
+  <div class="est-card">
+    <div class="eyebrow" style="color:{MUTED};">Sample record</div>
+    <div class="est-card-row"><span>Age</span><b>{sample_row.get('age', '—')}</b></div>
+    <div class="est-card-row"><span>BMI</span><b>{sample_row.get('bmi', '—')}</b></div>
+    <div class="est-card-row"><span>Children</span><b>{sample_row.get('children', '—')}</b></div>
+    <div class="est-card-row"><span>Smoker</span><b>{sample_row.get('smoker', '—')}</b></div>
+    <div class="est-headline">{fmt_inr(hero_target_val)}</div>
+    <div class="est-caption">Actual {target_col}</div>
+  </div>
+</div>
+"""
+st.markdown(hero_html, unsafe_allow_html=True)
+
+st.markdown(
+    f"<div class='eyebrow'>Currently using</div>"
+    f"<p style='margin-top:2px; color:{MUTED};'><b style='color:{INK};'>{data_label}</b> "
+    f"&nbsp;·&nbsp; {df.shape[0]} rows &nbsp;·&nbsp; {df.shape[1]} columns</p>",
+    unsafe_allow_html=True,
+)
+
+tab1, tab2, tab3 = st.tabs(["01 · EXPLORE DATA", "02 · TRAIN & COMPARE", "03 · ESTIMATE YOUR COST"])
+
+# ============================================================
+# TAB 1 — DATA OVERVIEW
+# ============================================================
+with tab1:
+    st.markdown("<div class='panel'>", unsafe_allow_html=True)
+    st.markdown("#### Preview")
+    st.dataframe(df.head(20), use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown("#### Summary statistics")
+        st.dataframe(df.describe(include="all").transpose(), use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+    with col2:
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown(f"#### Distribution of `{target_col}`")
+        fig, ax = plt.subplots(figsize=(6, 4.0))
+        fig.patch.set_alpha(0)
+        ax.hist(df[target_col].dropna(), bins=25, color=MODEL_COLORS["Random Forest"], edgecolor="white")
+        ax.set_xlabel(target_col)
+        ax.set_ylabel("Frequency")
+        ax.spines[["top", "right"]].set_visible(False)
+        st.pyplot(fig)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+# ============================================================
 # TAB 2 — TRAIN & COMPARE MODELS
 # ============================================================
-with tabs[1]:
-    train_clicked = st.button("🚀 Train all 3 models", use_container_width=False)
-
+with tab2:
     if "trained" not in st.session_state:
         st.session_state.trained = False
 
+    train_clicked = st.button("Train all three models")
     if train_clicked:
         st.session_state.trained = True
 
@@ -370,7 +568,6 @@ with tabs[1]:
 
         best_model_name = max(results, key=lambda m: results[m]["r2"])
 
-        # Save to session state so the Predict tab can reuse everything
         st.session_state.results = results
         st.session_state.best_model_name = best_model_name
         st.session_state.scaler = scaler
@@ -378,137 +575,141 @@ with tabs[1]:
         st.session_state.y_test = y_test
         st.session_state.feature_names = list(X.columns)
 
-        st.success(f"All models trained! Best model: **{best_model_name}** 🏆")
+        st.markdown(
+            f"<p style='color:{MUTED};'>Best performer: <b style='color:{INK};'>{best_model_name}</b> "
+            f"&mdash; highest R&sup2; on the held-out test set.</p>",
+            unsafe_allow_html=True,
+        )
 
-        # -----------------------------------
-        # Metrics cards
-        # -----------------------------------
-        st.markdown("### Test Results Summary")
+        st.markdown("#### Test results")
         cols = st.columns(3)
         for i, model_name in enumerate(results.keys()):
             with cols[i]:
-                badge = "<span class='best-badge'>⭐ BEST</span>" if model_name == best_model_name else ""
+                is_best = model_name == best_model_name
+                badge = "<span class='badge'>Best</span>" if is_best else ""
+                panel_cls = "stat-panel is-best" if is_best else "stat-panel"
                 st.markdown(
-                    f"<div class='pastel-card'><h4>{model_name} {badge}</h4>"
-                    f"<b>R² Score:</b> {results[model_name]['r2']:.4f}<br>"
-                    f"<b>RMSE:</b> {fmt_inr(results[model_name]['rmse'])}<br>"
-                    f"<b>MAE:</b> {fmt_inr(results[model_name]['mae'])}</div>",
+                    f"<div class='{panel_cls}'>"
+                    f"<h4>{model_name}{badge}</h4>"
+                    f"<div class='metric-row'><span>R&sup2;</span><b>{results[model_name]['r2']:.4f}</b></div>"
+                    f"<div class='metric-row'><span>RMSE</span><b>{fmt_inr(results[model_name]['rmse'])}</b></div>"
+                    f"<div class='metric-row'><span>MAE</span><b>{fmt_inr(results[model_name]['mae'])}</b></div>"
+                    f"</div>",
                     unsafe_allow_html=True,
                 )
 
-        st.markdown("---")
-
-        # -----------------------------------
-        # Graph 1: Model comparison bars
-        # -----------------------------------
-        st.markdown("### 📈 Model Performance Comparison")
+        st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown("#### Model performance comparison")
         model_names = list(results.keys())
         r2_scores = [results[m]["r2"] for m in model_names]
         rmse_scores = [results[m]["rmse"] for m in model_names]
         mae_scores = [results[m]["mae"] for m in model_names]
 
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4.2))
+        fig, axes = plt.subplots(1, 3, figsize=(15, 4.0))
         fig.patch.set_alpha(0)
-
-        colors = [PASTEL_PALETTE["gold"] if m == best_model_name else PASTEL_PALETTE[m] for m in model_names]
+        colors = [HIGHLIGHT if m == best_model_name else MODEL_COLORS[m] for m in model_names]
 
         for ax, scores, label, fmt in zip(
             axes,
             [r2_scores, rmse_scores, mae_scores],
-            ["R² Score (Higher = Better)", "RMSE (Lower = Better)", "MAE (Lower = Better)"],
+            ["R\u00b2 score (higher is better)", "RMSE (lower is better)", "MAE (lower is better)"],
             ["{:.4f}", INR + "{:,.0f}", INR + "{:,.0f}"],
         ):
-            ax.bar(model_names, scores, color=colors, alpha=0.9, edgecolor="white")
-            ax.set_title(label, fontweight="bold")
+            ax.bar(model_names, scores, color=colors, alpha=0.95, edgecolor="white")
+            ax.set_title(label, fontsize=10.5)
             ax.spines[["top", "right"]].set_visible(False)
-            ax.grid(axis="y", alpha=0.25)
+            ax.grid(axis="y", alpha=0.2)
             for i, v in enumerate(scores):
-                ax.text(i, v, fmt.format(v), ha="center", va="bottom", fontsize=9)
+                ax.text(i, v, fmt.format(v), ha="center", va="bottom", fontsize=8.5)
 
         plt.tight_layout()
         st.pyplot(fig)
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        # -----------------------------------
-        # Graph 2-4: Actual vs Predicted per model
-        # -----------------------------------
-        st.markdown("### 🎯 Actual vs Predicted (per model)")
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown("#### Actual vs. predicted, per model")
         pred_cols = st.columns(3)
         for i, model_name in enumerate(model_names):
             with pred_cols[i]:
-                fig, ax = plt.subplots(figsize=(5, 4.2))
+                fig, ax = plt.subplots(figsize=(5, 4.0))
                 fig.patch.set_alpha(0)
                 ax.scatter(
-                    y_test,
-                    results[model_name]["y_pred"],
-                    alpha=0.6,
-                    s=35,
-                    color=colors[i],
-                    edgecolor="white",
+                    y_test, results[model_name]["y_pred"], alpha=0.55, s=30,
+                    color=colors[i], edgecolor="white",
                 )
                 lims = [y_test.min(), y_test.max()]
-                ax.plot(lims, lims, "--", color="#C77B8E", lw=2, label="Perfect Prediction")
+                ax.plot(lims, lims, "--", color=HIGHLIGHT, lw=1.6, label="Perfect prediction")
                 ax.set_xlabel("Actual")
                 ax.set_ylabel("Predicted")
-                title = model_name + (" ⭐" if model_name == best_model_name else "")
-                ax.set_title(title, fontweight="bold", fontsize=11)
+                ax.set_title(model_name, fontsize=10.5)
                 ax.spines[["top", "right"]].set_visible(False)
-                ax.legend(fontsize=8)
+                ax.legend(fontsize=7.5)
                 plt.tight_layout()
                 st.pyplot(fig)
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        # -----------------------------------
-        # Graph 5: Residuals for best model
-        # -----------------------------------
-        st.markdown(f"### 📉 Residual Analysis — {best_model_name}")
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown(f"#### Residual analysis — {best_model_name}")
         residuals = y_test - results[best_model_name]["y_pred"]
-        fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
+        fig, axes = plt.subplots(1, 2, figsize=(13, 4.2))
         fig.patch.set_alpha(0)
 
-        axes[0].scatter(results[best_model_name]["y_pred"], residuals, alpha=0.6, s=35, color="#C6A8E8", edgecolor="white")
-        axes[0].axhline(y=0, color="#C77B8E", linestyle="--", lw=2)
+        axes[0].scatter(results[best_model_name]["y_pred"], residuals, alpha=0.55, s=30, color=PRIMARY, edgecolor="white")
+        axes[0].axhline(y=0, color=HIGHLIGHT, linestyle="--", lw=1.6)
         axes[0].set_xlabel("Predicted")
         axes[0].set_ylabel("Residual")
-        axes[0].set_title("Residuals vs Predicted", fontweight="bold")
+        axes[0].set_title("Residuals vs. predicted values", fontsize=10.5)
         axes[0].spines[["top", "right"]].set_visible(False)
 
-        axes[1].hist(residuals, bins=20, color="#C6A8E8", edgecolor="white", alpha=0.9)
-        axes[1].axvline(x=0, color="#C77B8E", linestyle="--", lw=2, label="Zero Error")
+        axes[1].hist(residuals, bins=20, color=PRIMARY, edgecolor="white", alpha=0.9)
+        axes[1].axvline(x=0, color=HIGHLIGHT, linestyle="--", lw=1.6, label="Zero error")
         axes[1].set_xlabel("Residual")
         axes[1].set_ylabel("Frequency")
-        axes[1].set_title("Distribution of Residuals", fontweight="bold")
+        axes[1].set_title("Distribution of residuals", fontsize=10.5)
         axes[1].spines[["top", "right"]].set_visible(False)
-        axes[1].legend()
+        axes[1].legend(fontsize=8.5)
 
         plt.tight_layout()
         st.pyplot(fig)
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        # -----------------------------------
-        # Graph 6: Feature importance (RF)
-        # -----------------------------------
-        st.markdown("### 🌲 Random Forest — Feature Importance")
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown("#### Random Forest — feature importance")
         importance_df = pd.DataFrame(
             {"Feature": X.columns, "Importance": results["Random Forest"]["model"].feature_importances_}
         ).sort_values("Importance", ascending=True)
 
-        fig, ax = plt.subplots(figsize=(9, 5))
+        fig, ax = plt.subplots(figsize=(9, 4.6))
         fig.patch.set_alpha(0)
-        ax.barh(importance_df["Feature"], importance_df["Importance"], color=PASTEL_PALETTE["Random Forest"], edgecolor="white")
-        ax.set_xlabel("Importance Score")
+        ax.barh(importance_df["Feature"], importance_df["Importance"], color=PRIMARY, edgecolor="white")
+        ax.set_xlabel("Importance score")
         ax.spines[["top", "right"]].set_visible(False)
         plt.tight_layout()
         st.pyplot(fig)
+        st.markdown("</div>", unsafe_allow_html=True)
 
     else:
-        st.info("Click **Train all 3 models** to run Linear Regression, Decision Tree, and Random Forest on your data.")
+        st.markdown(
+            f"<div class='panel' style='color:{MUTED};'>Press <b style='color:{INK};'>Train all three models</b> "
+            f"to run Linear Regression, Decision Tree, and Random Forest on the current dataset.</div>",
+            unsafe_allow_html=True,
+        )
 
 # ============================================================
 # TAB 3 — PREDICT MY COST
 # ============================================================
-with tabs[2]:
+with tab3:
     if not st.session_state.get("trained", False):
-        st.warning("Train the models first in the **Train & Compare Models** tab, then come back here to get a live prediction.")
+        st.markdown(
+            f"<div class='panel' style='color:{MUTED};'>Train the models in "
+            f"<b style='color:{INK};'>02 &middot; Train &amp; Compare</b> first — this tab needs a fitted model "
+            f"to generate an estimate.</div>",
+            unsafe_allow_html=True,
+        )
     else:
-        st.markdown("### Enter details to estimate the insurance cost")
+        st.markdown("<div class='panel'>", unsafe_allow_html=True)
+        st.markdown("#### Enter details")
         model_choice = st.selectbox(
             "Model to use for prediction",
             list(st.session_state.results.keys()),
@@ -534,7 +735,10 @@ with tabs[2]:
                         value=col_mean, key=f"input_{col}"
                     )
 
-        if st.button("🔮 Predict Cost"):
+        predict_clicked = st.button("Estimate cost")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        if predict_clicked:
             input_df = pd.DataFrame([input_data])[st.session_state.feature_names]
             model = st.session_state.results[model_choice]["model"]
 
@@ -544,10 +748,19 @@ with tabs[2]:
             else:
                 prediction = model.predict(input_df)[0]
 
+            rows_html = ""
+            for col in st.session_state.feature_names:
+                display_val = input_data[col]
+                if col in original_categorical_cols:
+                    display_val = encoders[col].inverse_transform([int(display_val)])[0]
+                rows_html += f"<div class='est-card-row'><span>{col}</span><b>{display_val}</b></div>"
+
             st.markdown(
-                f"<div class='pastel-card' style='text-align:center;'>"
-                f"<h3>Estimated {target_col.title()}</h3>"
-                f"<h1 style='color:#B39DDB;'>{fmt_inr(prediction)}</h1>"
-                f"<p>using <b>{model_choice}</b></p></div>",
+                f"<div class='result-card'>"
+                f"<div class='eyebrow'>Estimated {target_col}</div>"
+                f"{rows_html}"
+                f"<div class='est-headline'>{fmt_inr(prediction)}</div>"
+                f"<div class='est-caption'>via {model_choice}</div>"
+                f"</div>",
                 unsafe_allow_html=True,
             )
